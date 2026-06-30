@@ -243,7 +243,7 @@ function IncidenciaCard({ inc, vehicleId, onToggle, onDelete, onUpdateNota, onAd
           <span style={{ flex: 1, fontSize: 14, color: inc.resuelta ? "#64748b" : "#e2e8f0", textDecoration: inc.resuelta ? "line-through" : "none" }}>{inc.texto}</span>
           {inc.notas && <span title="Tiene notas" style={{ fontSize: 14 }}>📝</span>}
           {inc.imagenes.length > 0 && <span title="Tiene imagenes" style={{ fontSize: 14 }}>🖼 {inc.imagenes.length}</span>}
-          <button type="button" onClick={() => fileRef.current?.click()} style={ghostButtonStyle} title="Adjuntar foto">📷</button>
+          <button type="button" onClick={() => fileRef.current?.click()} style={{ ...smallButtonStyle, background: "#334155", color: "#e2e8f0" }} title="Adjuntar fotos de la averia">📷 Fotos</button>
           <button type="button" onClick={() => setOpen((value) => !value)} style={ghostButtonStyle}>{open ? "▲" : "▼"}</button>
           <button type="button" onClick={() => onDelete(vehicleId, inc.id)} style={ghostButtonStyle}>🗑</button>
           <input ref={fileRef} type="file" accept="image/*" multiple onChange={handleImage} style={{ display: "none" }} />
@@ -600,6 +600,7 @@ export default function FleetManager() {
 
               {isOpen && (
                 <div style={{ borderTop: "1px solid #334155", padding: "18px 18px 20px" }}>
+                  <div style={{ color: "#cbd5e1", fontSize: 13, marginBottom: 10 }}>Haz clic en cualquier campo naranja para editar ITV, kilometros o mantenimientos. Se guardan automaticamente al salir del campo.</div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 18 }}>
                     <EditableInfoBox
                       label="KM actuales"
@@ -778,10 +779,15 @@ function EditableInfoBox({ label, type = "text", value, suffix = "", onSave }) {
     setSaving(false);
   }
 
+  const changed = localValue !== normalizedValue;
+
   return (
-    <div style={{ background: "#0f172a", borderRadius: 8, padding: "10px 14px", border: "1px solid #1e293b" }}>
-      <label style={{ fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: 1, marginBottom: 5, display: "block", fontWeight: 800 }}>{label}</label>
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+    <div style={{ background: "#0f172a", borderRadius: 10, padding: "12px 14px", border: "1px solid #334155" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 7 }}>
+        <label style={{ fontSize: 10, color: "#94a3b8", textTransform: "uppercase", letterSpacing: 1, display: "block", fontWeight: 800 }}>{label}</label>
+        <span style={{ fontSize: 10, color: "#f97316", fontWeight: 800 }}>EDITABLE</span>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <input
           type={type}
           value={localValue}
@@ -790,10 +796,14 @@ function EditableInfoBox({ label, type = "text", value, suffix = "", onSave }) {
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur();
           }}
-          style={{ ...inputStyle, padding: "8px 9px", fontWeight: 700 }}
+          title="Haz clic aqui para editar"
+          style={{ ...inputStyle, padding: "9px 10px", fontWeight: 800, border: "1px solid #f97316" }}
         />
         {suffix && <span style={{ color: "#94a3b8", fontSize: 13 }}>{suffix.trim()}</span>}
-        {saving && <span style={{ color: "#94a3b8", fontSize: 12 }}>Guardando...</span>}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8 }}>
+        <span style={{ color: changed ? "#fbbf24" : "#64748b", fontSize: 11 }}>{saving ? "Guardando..." : changed ? "Cambio pendiente" : "Se guarda al salir del campo"}</span>
+        <button type="button" onClick={save} disabled={!changed || saving} style={{ ...smallButtonStyle, opacity: !changed || saving ? 0.55 : 1 }}>Guardar</button>
       </div>
     </div>
   );
