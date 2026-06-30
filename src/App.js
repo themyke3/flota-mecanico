@@ -13,6 +13,7 @@ const emptyVehicle = {
   ultimoMantenimiento: "",
   proximoMantenimiento: "",
   km: "",
+  fichaTecnicaImagen: "",
 };
 
 function daysUntil(dateValue) {
@@ -26,6 +27,7 @@ function daysUntil(dateValue) {
 function formatDate(dateValue) {
   if (!dateValue) return "--";
   const [year, month, day] = dateValue.split("-");
+  if (!year || !month || !day) return "--";
   return `${day}/${month}/${year}`;
 }
 
@@ -46,6 +48,7 @@ function normalizeVehicle(row, incidencias) {
     ultimoMantenimiento: row.ultimo_mantenimiento || "",
     proximoMantenimiento: row.proximo_mantenimiento || "",
     km: row.km || 0,
+    fichaTecnicaImagen: row.ficha_tecnica_imagen || "",
     createdAt: row.created_at,
     incidencias: incidencias
       .filter((item) => item.vehiculo_id === row.id)
@@ -58,6 +61,34 @@ function normalizeVehicle(row, incidencias) {
         createdAt: item.created_at,
       })),
   };
+}
+
+function imageFileToDataUrl(file, maxSize = 1600, quality = 0.75) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith("image/")) {
+      reject(new Error("El archivo no es una imagen."));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen."));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error("No se pudo cargar la imagen."));
+      image.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(image.width, image.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function Lightbox({ src, onClose }) {
@@ -79,7 +110,7 @@ function Lightbox({ src, onClose }) {
     >
       <img
         src={src}
-        alt="Averia"
+        alt="Imagen ampliada"
         style={{ maxWidth: "100%", maxHeight: "90vh", borderRadius: 10, boxShadow: "0 0 40px #000" }}
         onClick={(event) => event.stopPropagation()}
       />
@@ -124,7 +155,7 @@ function Login({ onLoggedIn }) {
     setLoading(false);
 
     if (loginError) {
-      setError("Email o contraseña incorrectos.");
+      setError("Email o contrasena incorrectos.");
       return;
     }
 
@@ -138,13 +169,13 @@ function Login({ onLoggedIn }) {
           🚚
         </div>
         <h1 style={{ margin: 0, fontSize: 24, color: "#f8fafc" }}>Control de Flota</h1>
-        <p style={{ marginTop: 6, marginBottom: 22, color: "#94a3b8", fontSize: 14 }}>Inicia sesión para ver y editar los vehículos.</p>
+        <p style={{ marginTop: 6, marginBottom: 22, color: "#94a3b8", fontSize: 14 }}>Inicia sesion para ver y editar los vehiculos.</p>
 
         <label style={labelStyle}>Email</label>
         <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="usuario@email.com" required style={inputStyle} />
 
-        <label style={{ ...labelStyle, marginTop: 12 }}>Contraseña</label>
-        <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Contraseña" required style={inputStyle} />
+        <label style={{ ...labelStyle, marginTop: 12 }}>Contrasena</label>
+        <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Contrasena" required style={inputStyle} />
 
         {error && <div style={{ color: "#fecaca", background: "#7f1d1d", border: "1px solid #ef4444", borderRadius: 8, padding: 10, fontSize: 13, marginTop: 14 }}>{error}</div>}
 
@@ -156,24 +187,34 @@ function Login({ onLoggedIn }) {
   );
 }
 
-function IncidenciaCard({ inc, vehicleId, onToggle, onDelete, onUpdateNota, onAddImagen, onDeleteImagen }) {
+function IncidenciaCard({ inc, vehicleId, onToggle, onDelete, onUpdateNota, onAddImagenes, onDeleteImagen }) {
   const [open, setOpen] = useState(false);
   const [lightbox, setLightbox] = useState(null);
   const [localNotas, setLocalNotas] = useState(inc.notas || "");
+  const [uploading, setUploading] = useState(false);
   const fileRef = useRef(null);
 
   useEffect(() => {
     setLocalNotas(inc.notas || "");
   }, [inc.notas]);
 
-  function handleImage(event) {
+  async function handleImage(event) {
     const files = Array.from(event.target.files || []);
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (loadEvent) => onAddImagen(vehicleId, inc.id, loadEvent.target.result);
-      reader.readAsDataURL(file);
-    });
-    event.target.value = "";
+    if (files.length === 0) return;
+
+    setUploading(true);
+    try {
+      const images = [];
+      for (const file of files) {
+        images.push(await imageFileToDataUrl(file));
+      }
+      await onAddImagenes(vehicleId, inc.id, images);
+    } catch (_error) {
+      window.alert("No se ha podido cargar alguna imagen.");
+    } finally {
+      setUploading(false);
+      event.target.value = "";
+    }
   }
 
   return (
@@ -202,23 +243,25 @@ function IncidenciaCard({ inc, vehicleId, onToggle, onDelete, onUpdateNota, onAd
           <span style={{ flex: 1, fontSize: 14, color: inc.resuelta ? "#64748b" : "#e2e8f0", textDecoration: inc.resuelta ? "line-through" : "none" }}>{inc.texto}</span>
           {inc.notas && <span title="Tiene notas" style={{ fontSize: 14 }}>📝</span>}
           {inc.imagenes.length > 0 && <span title="Tiene imagenes" style={{ fontSize: 14 }}>🖼 {inc.imagenes.length}</span>}
+          <button type="button" onClick={() => fileRef.current?.click()} style={ghostButtonStyle} title="Adjuntar foto">📷</button>
           <button type="button" onClick={() => setOpen((value) => !value)} style={ghostButtonStyle}>{open ? "▲" : "▼"}</button>
           <button type="button" onClick={() => onDelete(vehicleId, inc.id)} style={ghostButtonStyle}>🗑</button>
+          <input ref={fileRef} type="file" accept="image/*" multiple onChange={handleImage} style={{ display: "none" }} />
         </div>
 
         {open && (
           <div style={{ borderTop: "1px solid #1e293b", padding: "12px 12px 14px" }}>
-            <label style={labelStyle}>Notas del mecánico</label>
+            <label style={labelStyle}>Notas del mecanico</label>
             <textarea
               value={localNotas}
               onChange={(event) => setLocalNotas(event.target.value)}
               onBlur={() => onUpdateNota(vehicleId, inc.id, localNotas)}
-              placeholder="Observaciones, piezas, diagnóstico..."
+              placeholder="Observaciones, piezas, diagnostico..."
               rows={3}
               style={{ ...inputStyle, minHeight: 80, resize: "vertical", fontFamily: "inherit" }}
             />
 
-            <label style={{ ...labelStyle, marginTop: 12 }}>Imágenes adjuntas</label>
+            <label style={{ ...labelStyle, marginTop: 12 }}>Fotos de la averia</label>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {inc.imagenes.map((src, index) => (
                 <div key={`${src.slice(0, 16)}-${index}`} style={{ position: "relative" }}>
@@ -226,13 +269,69 @@ function IncidenciaCard({ inc, vehicleId, onToggle, onDelete, onUpdateNota, onAd
                   <button type="button" onClick={() => onDeleteImagen(vehicleId, inc.id, index)} style={{ position: "absolute", top: -6, right: -6, background: "#ef4444", border: "none", borderRadius: "50%", width: 22, height: 22, color: "#fff", fontSize: 12, cursor: "pointer", fontWeight: 700 }}>X</button>
                 </div>
               ))}
-              <button type="button" onClick={() => fileRef.current?.click()} style={{ width: 80, height: 80, border: "2px dashed #334155", borderRadius: 8, background: "transparent", color: "#94a3b8", cursor: "pointer", fontSize: 12 }}>
-                + Foto
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} style={{ width: 80, height: 80, border: "2px dashed #334155", borderRadius: 8, background: "transparent", color: "#94a3b8", cursor: uploading ? "not-allowed" : "pointer", fontSize: 12 }}>
+                {uploading ? "Subiendo..." : "+ Foto"}
               </button>
-              <input ref={fileRef} type="file" accept="image/*" multiple onChange={handleImage} style={{ display: "none" }} />
             </div>
           </div>
         )}
+      </div>
+    </>
+  );
+}
+
+function VehicleDocumentBox({ vehicle, onUploadFicha, onDeleteFicha }) {
+  const [lightbox, setLightbox] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef(null);
+
+  async function handleFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setUploading(true);
+    try {
+      const image = await imageFileToDataUrl(file, 1800, 0.78);
+      await onUploadFicha(vehicle.id, image);
+    } catch (_error) {
+      window.alert("No se ha podido cargar la foto de la ficha tecnica.");
+    } finally {
+      setUploading(false);
+      event.target.value = "";
+    }
+  }
+
+  return (
+    <>
+      <Lightbox src={lightbox} onClose={() => setLightbox(null)} />
+      <div style={{ background: "#0f172a", borderRadius: 10, padding: 14, border: "1px solid #334155", marginBottom: 18 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: 1 }}>Ficha tecnica del vehiculo</div>
+            <div style={{ color: "#64748b", fontSize: 13, marginTop: 4 }}>
+              Sube una foto de la ficha tecnica para consultarla desde cualquier dispositivo.
+            </div>
+          </div>
+
+          {vehicle.fichaTecnicaImagen ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <img
+                src={vehicle.fichaTecnicaImagen}
+                alt="Ficha tecnica"
+                onClick={() => setLightbox(vehicle.fichaTecnicaImagen)}
+                style={{ width: 86, height: 86, objectFit: "cover", borderRadius: 8, border: "2px solid #334155", cursor: "zoom-in" }}
+              />
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} style={smallButtonStyle}>{uploading ? "Subiendo..." : "Cambiar foto"}</button>
+                <button type="button" onClick={() => onDeleteFicha(vehicle.id)} style={{ ...smallButtonStyle, background: "#7f1d1d", color: "#fecaca" }}>Eliminar</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} style={primaryButtonStyle}>{uploading ? "Subiendo..." : "+ Subir ficha"}</button>
+          )}
+
+          <input ref={fileRef} type="file" accept="image/*" onChange={handleFile} style={{ display: "none" }} />
+        </div>
       </div>
     </>
   );
@@ -269,6 +368,7 @@ export default function FleetManager() {
       alive = false;
       listener.subscription.unsubscribe();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function loadData() {
@@ -304,6 +404,7 @@ export default function FleetManager() {
       ultimo_mantenimiento: newVehicle.ultimoMantenimiento || null,
       proximo_mantenimiento: newVehicle.proximoMantenimiento || null,
       km: Number.parseInt(newVehicle.km, 10) || 0,
+      ficha_tecnica_imagen: newVehicle.fichaTecnicaImagen || "",
     });
 
     if (insertError) {
@@ -313,6 +414,16 @@ export default function FleetManager() {
 
     setAddingVehicle(false);
     setNewVehicle(emptyVehicle);
+    await loadData();
+  }
+
+  async function updateVehicle(vehicleId, patch) {
+    setError("");
+    const { error: updateError } = await supabase.from("vehiculos").update(patch).eq("id", vehicleId);
+    if (updateError) {
+      setError("No se ha podido actualizar el vehiculo.");
+      return;
+    }
     await loadData();
   }
 
@@ -361,14 +472,14 @@ export default function FleetManager() {
     else await loadData();
   }
 
-  async function addImagen(vehicleId, incidenciaId, src) {
+  async function addImagenes(vehicleId, incidenciaId, nuevasImagenes) {
     const vehicle = vehicles.find((item) => item.id === vehicleId);
     const incidencia = vehicle?.incidencias.find((item) => item.id === incidenciaId);
-    const imagenes = [...(incidencia?.imagenes || []), src];
+    const imagenes = [...(incidencia?.imagenes || []), ...nuevasImagenes];
 
     const { error: updateError } = await supabase.from("incidencias").update({ imagenes }).eq("id", incidenciaId);
     if (updateError) {
-      setError("No se ha podido guardar la imagen.");
+      setError("No se han podido guardar las fotos.");
       return;
     }
     await loadData();
@@ -381,10 +492,20 @@ export default function FleetManager() {
 
     const { error: updateError } = await supabase.from("incidencias").update({ imagenes }).eq("id", incidenciaId);
     if (updateError) {
-      setError("No se ha podido eliminar la imagen.");
+      setError("No se ha podido eliminar la foto.");
       return;
     }
     await loadData();
+  }
+
+  async function uploadFichaTecnica(vehicleId, image) {
+    await updateVehicle(vehicleId, { ficha_tecnica_imagen: image });
+  }
+
+  async function deleteFichaTecnica(vehicleId) {
+    const confirmed = window.confirm("Seguro que quieres eliminar la foto de la ficha tecnica?");
+    if (!confirmed) return;
+    await updateVehicle(vehicleId, { ficha_tecnica_imagen: "" });
   }
 
   async function deleteVehicle(vehicleId) {
@@ -446,7 +567,7 @@ export default function FleetManager() {
       <div style={{ maxWidth: 920, margin: "0 auto" }}>
         {vehicles.length === 0 && !loading && (
           <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: 14, padding: 18, color: "#94a3b8", marginBottom: 14 }}>
-            Todavia no hay vehiculos en la base de datos. Pulsa en "Añadir vehiculo" para crear el primero.
+            Todavia no hay vehiculos en la base de datos. Pulsa en "Anadir vehiculo" para crear el primero.
           </div>
         )}
 
@@ -464,10 +585,12 @@ export default function FleetManager() {
                   <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                     <span style={{ fontWeight: 800, fontSize: 15, color: "#f1f5f9" }}>{vehicle.modelo}</span>
                     <span style={{ background: "#0f172a", border: "1px solid #475569", borderRadius: 6, padding: "2px 9px", fontSize: 12, fontWeight: 700, color: "#94a3b8", letterSpacing: 1 }}>{vehicle.matricula}</span>
+                    {vehicle.fichaTecnicaImagen && <span title="Tiene ficha tecnica" style={{ fontSize: 13 }}>📄 Ficha</span>}
                   </div>
                   <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                     <Badge color={statusColor(itvDays, "itv")} text={`ITV ${itvDays === null ? "sin fecha" : itvDays < 0 ? `vencida hace ${Math.abs(itvDays)}d` : `en ${itvDays}d`} · ${formatDate(vehicle.itvFecha)}`} />
                     <Badge color={statusColor(maintenanceDays, "mant")} text={`Mant. ${maintenanceDays === null ? "sin fecha" : maintenanceDays < 0 ? `vencido hace ${Math.abs(maintenanceDays)}d` : `en ${maintenanceDays}d`}`} />
+                    <Badge color="#64748b" text={`${Number(vehicle.km || 0).toLocaleString("es-ES")} km`} />
                     {pendientes > 0 && <Badge color="#ef4444" text={`⚠️ ${pendientes} pendiente${pendientes > 1 ? "s" : ""}`} />}
                     {pendientes === 0 && vehicle.incidencias.length > 0 && <Badge color="#22c55e" text="✓ Sin pendientes" />}
                   </div>
@@ -477,12 +600,35 @@ export default function FleetManager() {
 
               {isOpen && (
                 <div style={{ borderTop: "1px solid #334155", padding: "18px 18px 20px" }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 20 }}>
-                    <InfoBox label="KM actuales" value={`${Number(vehicle.km || 0).toLocaleString("es-ES")} km`} />
-                    <InfoBox label="ITV" value={formatDate(vehicle.itvFecha)} />
-                    <InfoBox label="Ultimo mantenimiento" value={formatDate(vehicle.ultimoMantenimiento)} />
-                    <InfoBox label="Proximo mantenimiento" value={formatDate(vehicle.proximoMantenimiento)} />
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 18 }}>
+                    <EditableInfoBox
+                      label="KM actuales"
+                      type="number"
+                      value={vehicle.km}
+                      suffix=" km"
+                      onSave={(value) => updateVehicle(vehicle.id, { km: Number.parseInt(value, 10) || 0 })}
+                    />
+                    <EditableInfoBox
+                      label="ITV"
+                      type="date"
+                      value={vehicle.itvFecha}
+                      onSave={(value) => updateVehicle(vehicle.id, { itv_fecha: value || null })}
+                    />
+                    <EditableInfoBox
+                      label="Ultimo mantenimiento"
+                      type="date"
+                      value={vehicle.ultimoMantenimiento}
+                      onSave={(value) => updateVehicle(vehicle.id, { ultimo_mantenimiento: value || null })}
+                    />
+                    <EditableInfoBox
+                      label="Proximo mantenimiento"
+                      type="date"
+                      value={vehicle.proximoMantenimiento}
+                      onSave={(value) => updateVehicle(vehicle.id, { proximo_mantenimiento: value || null })}
+                    />
                   </div>
+
+                  <VehicleDocumentBox vehicle={vehicle} onUploadFicha={uploadFichaTecnica} onDeleteFicha={deleteFichaTecnica} />
 
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
                     <div style={{ flex: 1, fontSize: 12, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: 1 }}>
@@ -501,7 +647,7 @@ export default function FleetManager() {
                       onToggle={toggleIncidencia}
                       onDelete={deleteIncidencia}
                       onUpdateNota={updateNota}
-                      onAddImagen={addImagen}
+                      onAddImagenes={addImagenes}
                       onDeleteImagen={deleteImagen}
                     />
                   ))}
@@ -509,13 +655,13 @@ export default function FleetManager() {
                   <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                     <input
                       type="text"
-                      placeholder="Añadir averia o incidencia..."
+                      placeholder="Anadir averia o incidencia..."
                       value={newIncidencia[vehicle.id] || ""}
                       onChange={(event) => setNewIncidencia((previous) => ({ ...previous, [vehicle.id]: event.target.value }))}
                       onKeyDown={(event) => event.key === "Enter" && addIncidencia(vehicle.id)}
                       style={{ ...inputStyle, flex: 1 }}
                     />
-                    <button type="button" onClick={() => addIncidencia(vehicle.id)} style={primaryButtonStyle}>+ Añadir</button>
+                    <button type="button" onClick={() => addIncidencia(vehicle.id)} style={primaryButtonStyle}>+ Anadir</button>
                   </div>
                 </div>
               )}
@@ -525,7 +671,7 @@ export default function FleetManager() {
 
         {!addingVehicle ? (
           <button type="button" onClick={() => setAddingVehicle(true)} style={{ width: "100%", background: "none", border: "2px dashed #334155", borderRadius: 14, padding: 16, color: "#94a3b8", fontWeight: 700, cursor: "pointer", fontSize: 14, marginTop: 4 }}>
-            + Añadir vehiculo
+            + Anadir vehiculo
           </button>
         ) : (
           <div style={{ background: "#1e293b", borderRadius: 14, border: "1px solid #f97316", padding: 20, marginTop: 4 }}>
@@ -536,8 +682,9 @@ export default function FleetManager() {
               <Field label="Fecha ITV" type="date" value={newVehicle.itvFecha} onChange={(value) => setNewVehicle((previous) => ({ ...previous, itvFecha: value }))} />
               <Field label="Ultimo mantenimiento" type="date" value={newVehicle.ultimoMantenimiento} onChange={(value) => setNewVehicle((previous) => ({ ...previous, ultimoMantenimiento: value }))} />
               <Field label="Proximo mantenimiento" type="date" value={newVehicle.proximoMantenimiento} onChange={(value) => setNewVehicle((previous) => ({ ...previous, proximoMantenimiento: value }))} />
-              <Field label="KM actuales" value={newVehicle.km} onChange={(value) => setNewVehicle((previous) => ({ ...previous, km: value }))} placeholder="100000" />
+              <Field label="KM actuales" type="number" value={newVehicle.km} onChange={(value) => setNewVehicle((previous) => ({ ...previous, km: value }))} placeholder="100000" />
             </div>
+            <NewVehicleFichaUploader newVehicle={newVehicle} setNewVehicle={setNewVehicle} />
             <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
               <button type="button" onClick={saveVehicle} style={primaryButtonStyle}>Guardar</button>
               <button type="button" onClick={() => setAddingVehicle(false)} style={{ ...ghostButtonStyle, background: "#334155", padding: "10px 20px", borderRadius: 8 }}>Cancelar</button>
@@ -546,6 +693,54 @@ export default function FleetManager() {
         )}
       </div>
     </div>
+  );
+}
+
+function NewVehicleFichaUploader({ newVehicle, setNewVehicle }) {
+  const [uploading, setUploading] = useState(false);
+  const [lightbox, setLightbox] = useState(null);
+  const fileRef = useRef(null);
+
+  async function handleFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setUploading(true);
+    try {
+      const image = await imageFileToDataUrl(file, 1800, 0.78);
+      setNewVehicle((previous) => ({ ...previous, fichaTecnicaImagen: image }));
+    } catch (_error) {
+      window.alert("No se ha podido cargar la foto de la ficha tecnica.");
+    } finally {
+      setUploading(false);
+      event.target.value = "";
+    }
+  }
+
+  return (
+    <>
+      <Lightbox src={lightbox} onClose={() => setLightbox(null)} />
+      <div style={{ background: "#0f172a", borderRadius: 10, padding: 14, border: "1px solid #334155", marginTop: 12 }}>
+        <label style={labelStyle}>Ficha tecnica del vehiculo</label>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          {newVehicle.fichaTecnicaImagen && (
+            <img
+              src={newVehicle.fichaTecnicaImagen}
+              alt="Ficha tecnica"
+              onClick={() => setLightbox(newVehicle.fichaTecnicaImagen)}
+              style={{ width: 86, height: 86, objectFit: "cover", borderRadius: 8, border: "2px solid #334155", cursor: "zoom-in" }}
+            />
+          )}
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} style={smallButtonStyle}>
+            {uploading ? "Subiendo..." : newVehicle.fichaTecnicaImagen ? "Cambiar foto" : "+ Subir ficha"}
+          </button>
+          {newVehicle.fichaTecnicaImagen && (
+            <button type="button" onClick={() => setNewVehicle((previous) => ({ ...previous, fichaTecnicaImagen: "" }))} style={{ ...smallButtonStyle, background: "#7f1d1d", color: "#fecaca" }}>Eliminar</button>
+          )}
+          <input ref={fileRef} type="file" accept="image/*" onChange={handleFile} style={{ display: "none" }} />
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -567,11 +762,39 @@ function Badge({ color, text }) {
   return <span style={{ background: `${color}22`, color, border: `1px solid ${color}44`, borderRadius: 6, padding: "2px 9px", fontSize: 11, fontWeight: 700 }}>{text}</span>;
 }
 
-function InfoBox({ label, value }) {
+function EditableInfoBox({ label, type = "text", value, suffix = "", onSave }) {
+  const normalizedValue = value === null || value === undefined ? "" : String(value);
+  const [localValue, setLocalValue] = useState(normalizedValue);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setLocalValue(normalizedValue);
+  }, [normalizedValue]);
+
+  async function save() {
+    if (localValue === normalizedValue) return;
+    setSaving(true);
+    await onSave(localValue);
+    setSaving(false);
+  }
+
   return (
-    <div style={{ background: "#0f172a", borderRadius: 8, padding: "10px 14px" }}>
-      <div style={{ fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>{label}</div>
-      <div style={{ fontWeight: 700, fontSize: 14, color: "#e2e8f0" }}>{value}</div>
+    <div style={{ background: "#0f172a", borderRadius: 8, padding: "10px 14px", border: "1px solid #1e293b" }}>
+      <label style={{ fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: 1, marginBottom: 5, display: "block", fontWeight: 800 }}>{label}</label>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <input
+          type={type}
+          value={localValue}
+          onChange={(event) => setLocalValue(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+          style={{ ...inputStyle, padding: "8px 9px", fontWeight: 700 }}
+        />
+        {suffix && <span style={{ color: "#94a3b8", fontSize: 13 }}>{suffix.trim()}</span>}
+        {saving && <span style={{ color: "#94a3b8", fontSize: 12 }}>Guardando...</span>}
+      </div>
     </div>
   );
 }
@@ -616,6 +839,17 @@ const primaryButtonStyle = {
   fontWeight: 800,
   cursor: "pointer",
   fontSize: 13,
+};
+
+const smallButtonStyle = {
+  background: "#334155",
+  border: "none",
+  borderRadius: 8,
+  padding: "9px 12px",
+  color: "#e2e8f0",
+  fontWeight: 800,
+  cursor: "pointer",
+  fontSize: 12,
 };
 
 const ghostButtonStyle = {
